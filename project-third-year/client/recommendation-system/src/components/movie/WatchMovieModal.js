@@ -8,8 +8,32 @@ import {
 } from "react-icons/bs";
 
 const modalStyles = `
-/* ── Base Modal ── */
-.watch-modal .modal-dialog { max-width: 1160px; width: 98vw; margin: 10px auto; }
+/* ── Base Modal Fixed Overlay ── */
+.watch-modal {
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  z-index: 100000 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  background: rgba(0, 0, 0, 0.85) !important;
+  backdrop-filter: blur(8px) !important;
+  -webkit-backdrop-filter: blur(8px) !important;
+}
+.watch-modal .modal-dialog {
+  max-width: 1160px;
+  width: 98vw;
+  margin: auto !important;
+  position: relative !important;
+  z-index: 100001 !important;
+}
 .watch-modal .modal-content {
   background: #0a0a0a;
   border: 1px solid rgba(255,255,255,0.08);
@@ -20,7 +44,7 @@ const modalStyles = `
 .watch-modal .modal-body { padding: 0; background: #000; }
 
 /* Theater mode */
-.watch-modal.theater-mode .modal-dialog { max-width: 100vw; width: 100vw; margin: 0; }
+.watch-modal.theater-mode .modal-dialog { max-width: 100vw; width: 100vw; margin: 0 !important; }
 .watch-modal.theater-mode .modal-content { border-radius: 0; border: none; min-height: 100vh; }
 
 /* ── Top Bar ── */
@@ -248,9 +272,15 @@ const WatchMovieModal = ({ show, handleClose, tmdbId, movieTitle }) => {
       setError(false);
       setIsFullscreen(false);
       setIsTheater(false);
+      document.body.style.overflow = "hidden";
       fetchSources();
+    } else {
+      document.body.style.overflow = "";
     }
-  }, [show, tmdbId]);
+    return () => {
+      document.body.style.overflow = "";
+    };
+  }, [show, tmdbId, fetchSources]);
 
   // Keyboard shortcuts
   useEffect(() => {

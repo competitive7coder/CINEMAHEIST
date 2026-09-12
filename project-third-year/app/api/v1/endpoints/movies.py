@@ -127,6 +127,13 @@ async def search_movies(
     year: Optional[int] = None,
     language: Optional[str] = None,
 ):
+    # Instant cache lookup for search queries....Added 5 min memory caching to GET /api/v1/movies/search:
+    clean_q = query.strip().lower()
+    key = f"search:{clean_q}:{page}:{year}:{language}"
+    cached = _get_cache(key)
+    if cached:
+        return cached
+
     params = {
         "query": query,
         "page": page,
@@ -145,6 +152,7 @@ async def search_movies(
         ]
         data["total_results"] = len(data["results"])
 
+    _set_cache(key, data, ttl=300)  # Cache search results for 5 minutes
     return data
 
 

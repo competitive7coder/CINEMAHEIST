@@ -2,8 +2,9 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 
-// Critical CSS only (no JS bloat)
+// Critical CSS
 import 'bootstrap/dist/css/bootstrap.min.css';
+import './index.css';
 
 // Root initialization
 const container = document.getElementById('root');

@@ -59,3 +59,7 @@ project-third-year/app/ml/ml_stats.txt
 project-third-year/app/ml/amazon_movies_reviews.csv
 project-third-year/app/ml/__pycache__/
 project-third-year/app/ml/sensitivity_results.txt
+
+# Load test scripts
+load_test*.py
+project-third-year/load_test*.py

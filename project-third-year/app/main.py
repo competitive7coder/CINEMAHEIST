@@ -195,7 +195,9 @@ app.add_middleware(
         "https://stream1hub.pages.dev",    # Current Cloudflare Pages deployment
         "https://cinemaheist.online",      # Custom production domain
         "https://www.cinemaheist.online",  # Custom production domain (www)
-        "http://localhost:5173",           # local dev
+        "http://localhost:5173",           # local dev (Vite dev)
+        "http://localhost:4173",           # local dev (Vite preview)
+        "http://127.0.0.1:4173",         # local dev (Vite preview IP)
         "http://localhost:3000",           # local testing dev
     ],
     allow_credentials=True,

@@ -4,6 +4,13 @@ import { Swiper, SwiperSlide } from "swiper/react";
 import { Pagination, Autoplay } from "swiper/modules";
 import WatchMovieModal from "../movie/WatchMovieModal";
 import { toMovieSlug } from "../../utils/movieSlug";
+import {
+  BsFillPlayFill,
+  BsFilm,
+  BsPlusLg,
+  BsInfoCircle,
+  BsBookmarkCheckFill,
+} from "react-icons/bs";
 
 import "swiper/css";
 import "swiper/css/pagination";
@@ -210,13 +217,17 @@ const handleSwiper = useCallback((swiper) => {
                     style={{ "--delay": `${STAGGER[4]}ms` }}
                   >
                     <button className="hero-btn hero-btn-watchnow" onClick={handleWatchNowClick}>
-                      <span className="play-icon"></span>
-                      Watch Now
+                      <span className="play-icon">
+                        <BsFillPlayFill />
+                      </span>
+                      <span>Watch Now</span>
                     </button>
 
                     <div className="hero-secondary-actions">
                       <button className="hero-action-btn" onClick={handleTrailerClick}>
-                        <span className="hero-action-icon"></span>
+                        <span className="hero-action-icon">
+                          <BsFilm />
+                        </span>
                         <span className="hero-action-label">Trailer</span>
                       </button>
 
@@ -226,14 +237,18 @@ const handleSwiper = useCallback((swiper) => {
                         className={`hero-action-btn ${isInWatchlist ? "hero-action-saved" : ""}`}
                         onClick={() => onAddToWatchlist(movie)}
                       >
-                        <span className="hero-action-icon">{isInWatchlist ? "" : "+"}</span>
+                        <span className="hero-action-icon">
+                          {isInWatchlist ? <BsBookmarkCheckFill /> : <BsPlusLg />}
+                        </span>
                         <span className="hero-action-label">{isInWatchlist ? "Saved" : "My List"}</span>
                       </button>
 
                       <div className="hero-action-divider" />
 
                       <button className="hero-action-btn" onClick={handleInfoClick}>
-                        <span className="hero-action-icon"></span>
+                        <span className="hero-action-icon">
+                          <BsInfoCircle />
+                        </span>
                         <span className="hero-action-label">Info</span>
                       </button>
                     </div>
@@ -501,57 +516,94 @@ const STYLES = `
   }
 
   .hero-btn-watchnow {
-    background: #b30000;
+    background: linear-gradient(135deg, #e50914 0%, #b30000 100%);
     color: #ffffff;
-    box-shadow: 0 3px 10px rgba(179,0,0,0.2);
+    box-shadow: 0 6px 22px rgba(229, 9, 20, 0.45);
+    border: 1px solid rgba(255, 255, 255, 0.15);
   }
   .hero-btn-watchnow:hover {
-    background: #ff1a1a;
-    transform: translateY(-3px) scale(1.03);
-    box-shadow: 0 4px 14px rgba(229,9,20,0.3);
+    background: linear-gradient(135deg, #ff1a1a 0%, #cc0000 100%);
+    transform: translateY(-3px) scale(1.04);
+    box-shadow: 0 8px 28px rgba(229, 9, 20, 0.6);
   }
   .hero-btn-watchnow .play-icon {
-    width: 22px; height: 22px;
-    background: rgba(255,255,255,0.22);
+    width: 26px; height: 26px;
+    background: rgba(255, 255, 255, 0.95);
+    color: #e50914;
     border-radius: 50%;
     display: flex; align-items: center; justify-content: center;
-    font-size: 9px; padding-left: 2px; flex-shrink: 0;
+    font-size: 14px; flex-shrink: 0;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+    transition: transform 0.25s ease;
+  }
+  .hero-btn-watchnow:hover .play-icon {
+    transform: scale(1.1);
   }
 
   .hero-secondary-actions {
     display: inline-flex;
     align-items: center;
-    background: rgba(255,255,255,0.07);
-    border: 1px solid rgba(255,255,255,0.12);
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.18);
     border-radius: 50px;
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
     overflow: hidden;
-    padding: 5px 4px;
+    padding: 4px 6px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
   }
 
   .hero-action-btn {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 3px;
-    padding: 8px 20px;
-    background: none;
+    justify-content: center;
+    gap: 4px;
+    padding: 8px 18px;
+    background: transparent;
     border: none;
     cursor: pointer;
-    transition: all 0.2s ease;
-    color: rgba(255,255,255,0.72);
+    transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+    color: rgba(255, 255, 255, 0.75);
     font-family: 'DM Sans', sans-serif;
     border-radius: 40px;
   }
-  .hero-action-btn:hover { color: #fff; background: rgba(255,255,255,0.1); }
+  .hero-action-btn:hover {
+    color: #ffffff;
+    background: rgba(255, 255, 255, 0.14);
+    transform: translateY(-1px);
+  }
   .hero-action-btn.hero-action-saved .hero-action-icon,
-  .hero-action-btn.hero-action-saved .hero-action-label { color: #4ade80; }
+  .hero-action-btn.hero-action-saved .hero-action-label {
+    color: #4ade80;
+    filter: drop-shadow(0 0 6px rgba(74, 222, 128, 0.4));
+  }
 
-  .hero-action-icon  { font-size: 1rem; line-height: 1; }
-  .hero-action-label { font-size: 0.6rem; font-weight: 700; letter-spacing: 0.8px; text-transform: uppercase; }
+  .hero-action-icon {
+    font-size: 1.15rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+    transition: transform 0.2s ease;
+  }
+  .hero-action-btn:hover .hero-action-icon {
+    transform: scale(1.15);
+  }
+  .hero-action-label {
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.9px;
+    text-transform: uppercase;
+    line-height: 1;
+  }
 
-  .hero-action-divider { width: 1px; height: 28px; background: rgba(255,255,255,0.1); flex-shrink: 0; }
+  .hero-action-divider {
+    width: 1px;
+    height: 24px;
+    background: rgba(255, 255, 255, 0.14);
+    flex-shrink: 0;
+  }
 
   .hero-btn-info {
     background: transparent;

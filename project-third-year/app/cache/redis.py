@@ -61,8 +61,8 @@ async def get_cache(key: str):
             if val is None:
                 return None
             return json.loads(val)
-    except Exception as e:
-        print(f"[Redis] get_cache({key}): {e}")
+    except Exception:
+        # Silently fail on network/DNS timeout so logs stay clean and app degrades gracefully
         return None
 
 
@@ -88,8 +88,8 @@ async def set_cache(key: str, value, ttl: int = 3600) -> bool:
             if isinstance(data, list) and data:
                 return data[0].get("result") == "OK"
             return False
-    except Exception as e:
-        print(f"[Redis] set_cache({key}): {e}")
+    except Exception:
+        # Silently fail on network/DNS timeout so logs stay clean and app degrades gracefully
         return False
 
 

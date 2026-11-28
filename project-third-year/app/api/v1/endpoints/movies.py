@@ -159,16 +159,27 @@ async def search_movies(
 # MOVIE DETAILS
 @router.get("/details/{movie_id}")
 async def get_movie_details(movie_id: int):
+    mem_key = f"full_details:{movie_id}"
+    mem_cached = _get_cache(mem_key)
+    if mem_cached:
+        return mem_cached
+
     cache_key = f"movie:details:{movie_id}"
-    cached = await get_cache(cache_key)
-    if cached:
-        return cached
+    try:
+        cached = await asyncio.wait_for(get_cache(cache_key), timeout=0.3)
+        if cached:
+            _set_cache(mem_key, cached, ttl=3600)
+            return cached
+    except Exception:
+        pass
 
     data = await fetch_tmdb(
         f"/movie/{movie_id}",
         {"append_to_response": "videos,credits,recommendations"}
     )
-    await set_cache(cache_key, data, MOVIE_DETAIL_TTL)
+    if data:
+        _set_cache(mem_key, data, ttl=3600)
+        asyncio.create_task(set_cache(cache_key, data, MOVIE_DETAIL_TTL))
     return data
 
 
@@ -556,6 +567,11 @@ async def stream_homepage_sections():
 
 @router.get("/by-slug/{slug}")
 async def get_movie_by_slug(slug: str):
+    mem_key = f"slug:{slug}"
+    mem_cached = _get_cache(mem_key)
+    if mem_cached:
+        return mem_cached
+
     # slug = "the-shawshank-redemption-1994"
     # extract year from end
     parts = slug.rsplit("-", 1)
@@ -575,4 +591,6 @@ async def get_movie_by_slug(slug: str):
     if not results:
         raise HTTPException(status_code=404, detail="Movie not found")
 
-    return {"id": results[0]["id"]}
+    res = {"id": results[0]["id"]}
+    _set_cache(mem_key, res, ttl=3600)
+    return res

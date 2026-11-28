@@ -35,7 +35,7 @@ _in_flight: dict = {}
 # LAYER 2  Global TMDB rate limiter (50 req/s limit)
 # A semaphore caps concurrent outgoing TMDB calls.
 import asyncio as _asyncio
-_tmdb_semaphore = _asyncio.Semaphore(10)  # max 10 concurrent TMDB calls
+_tmdb_semaphore = _asyncio.Semaphore(20)  # max 20 concurrent TMDB calls (under 40-50/s limit)
 
 def _get_cache(key: str):
     entry = _short_cache.get(key)
@@ -310,29 +310,101 @@ async def get_user_recommendations(
             if isinstance(v, datetime.datetime)
         }
 
+        # Build fallback_query from TMDB genre+keyword data for IDs missing from movies_enriched.csv
+        # This fixes the problem: when watchlist IDs are not in the local CSV,
+        # _content_scores() returns None → engine falls back to pure popularity → same blockbusters every time.
+        # By fetching genres from TMDB and building a text query, we keep content-based scoring accurate.
+        fallback_query = None
+        try:
+            from app.ml import engine as _ml_engine
+            if _ml_engine._df is None:
+                _ml_engine._load_content_model()
+            _engine_idx = _ml_engine._id_to_idx
+            missing_ids = [mid for mid in watchlist_ids if mid not in (_engine_idx or {})]
+            if missing_ids:
+                async with httpx.AsyncClient(base_url=TMDB_BASE_URL, timeout=httpx.Timeout(5.0)) as _cl:
+                    async def fetch_missing_info(mid: int):
+                        parts = []
+                        cache_key_wl = f"movie_detail:{mid}"
+                        detail = _get_cache(f"detail:{mid}")
+                        if not detail:
+                            try:
+                                detail = await get_cache(cache_key_wl)
+                            except Exception:
+                                pass
+                        if not detail:
+                            try:
+                                detail = await fetch_tmdb(f"/movie/{mid}", client=_cl)
+                                if detail:
+                                    _set_cache(f"detail:{mid}", detail, ttl=3600)
+                                    try:
+                                        await set_cache(cache_key_wl, detail, ttl=MOVIE_DETAIL_TTL)
+                                    except Exception:
+                                        pass
+                            except Exception:
+                                pass
+                        if detail:
+                            for g in (detail.get("genres") or []):
+                                parts.append(g["name"].lower())
+                        return parts
+
+                    # Fetch missing movie genres in parallel (5x faster than sequential loop)
+                    fetched_genres_list = await asyncio.gather(
+                        *[fetch_missing_info(mid) for mid in missing_ids[:5]],
+                        return_exceptions=True
+                    )
+                    genre_parts = []
+                    for fg in fetched_genres_list:
+                        if isinstance(fg, list):
+                            genre_parts.extend(fg)
+
+                    if genre_parts:
+                        fallback_query = " ".join(genre_parts)
+        except Exception as _fe:
+            pass  # fallback_query stays None
+
         recommendations = get_recommendations(
             watchlist_ids=watchlist_ids,
             user_id=user_id_str,
             watchlist_timestamps=watchlist_timestamps or None,
             language=language,
+            fallback_query=fallback_query,
         )
-        print(f"[DEBUG] watchlist_ids sent to ML: {watchlist_ids}")
-        print(f"[DEBUG] ML returned: {[r['title'] for r in recommendations[:20]]}")
+        print(f"[DEBUG] watchlist_ids sent to ML: {watchlist_ids}", flush=True)
+        print(f"[DEBUG] ML returned: {[r['title'] for r in recommendations[:20]]}", flush=True)
 
         if not recommendations:
             return []
 
-        async def fetch_details(movie_id: int):
-            # Always fetch fresh from TMDB for recommendations
-            try:
-                return await fetch_tmdb(f"/movie/{movie_id}")
-            except Exception:
-                return None
+        async with httpx.AsyncClient(base_url=TMDB_BASE_URL, timeout=httpx.Timeout(8.0)) as _detail_client:
+            async def fetch_details(movie_id: int):
+                # Check fast in-memory process cache first (instant 0ms)
+                mem_cached = _get_cache(f"detail:{movie_id}")
+                if mem_cached:
+                    return mem_cached
 
-        results = await asyncio.gather(
-            *[fetch_details(m["id"]) for m in recommendations],
-            return_exceptions=True
-        )
+                cache_key = f"movie_detail:{movie_id}"
+                try:
+                    cached = await asyncio.wait_for(get_cache(cache_key), timeout=0.3)
+                    if cached:
+                        _set_cache(f"detail:{movie_id}", cached, ttl=3600)
+                        return cached
+                except Exception:
+                    pass
+
+                try:
+                    data = await fetch_tmdb(f"/movie/{movie_id}", client=_detail_client)
+                    if data:
+                        _set_cache(f"detail:{movie_id}", data, ttl=3600)
+                        asyncio.create_task(set_cache(cache_key, data, ttl=MOVIE_DETAIL_TTL))
+                    return data
+                except Exception:
+                    return None
+
+            results = await asyncio.gather(
+                *[fetch_details(m["id"]) for m in recommendations],
+                return_exceptions=True
+            )
         final = [r for r in results if isinstance(r, dict)]
 
         return final

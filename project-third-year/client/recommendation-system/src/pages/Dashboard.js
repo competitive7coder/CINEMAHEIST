@@ -75,9 +75,9 @@ const Dashboard = ({ setIsLoggedIn }) => {
     }
   }, []);
 
-  //  Lazy load recommendations only when tab clicked 
-  const fetchRecommendations = useCallback(async () => {
-    if (recsLoaded || recsLoading) return;
+  //  Lazy load recommendations only when tab clicked or re-triggered 
+  const fetchRecommendations = useCallback(async (force = false) => {
+    if (!force && (recsLoaded || recsLoading)) return;
     setRecsLoading(true);
     try {
       const res = await api.get("/movies/recommendations/user");
@@ -157,11 +157,13 @@ const Dashboard = ({ setIsLoggedIn }) => {
       // Sync watchlist UI based on action type
       if (data.action_type === ACTION.ADDED) {
         fetchWatchlist(); // re-fetch to get full movie object
+        setRecsLoaded(false); // Invalidate recommendations cache so new preference is reflected
         toast.success(`"${data.movie_title}" add kar diya`);
       } else if (data.action_type === ACTION.REMOVED) {
         setWatchlistMovies((prev) =>
           prev.filter((m) => m.id !== data.movie_id),
         );
+        setRecsLoaded(false); // Invalidate recommendations cache
         toast.info(`"${data.movie_title}" remove kar diya`);
       }
       // TRAILER action only updates history feed (handled above)
@@ -261,6 +263,7 @@ const Dashboard = ({ setIsLoggedIn }) => {
       setWatchlistMovies((prev) =>
         prev.some((m) => m.id === movie.id) ? prev : [movie, ...prev],
       );
+      setRecsLoaded(false);
       logActivity(movie, ACTION.ADDED);
     } catch (err) {
       console.error(err);
@@ -273,6 +276,7 @@ const Dashboard = ({ setIsLoggedIn }) => {
       const res = await api.delete(`/users/watchlist/${movie.id}`);
       toast.info(res.data.msg);
       setWatchlistMovies((prev) => prev.filter((m) => m.id !== movie.id));
+      setRecsLoaded(false);
       logActivity(movie, ACTION.REMOVED);
     } catch (err) {
       console.error(err);
@@ -284,6 +288,7 @@ const Dashboard = ({ setIsLoggedIn }) => {
     try {
       await api.delete("/activity/history");
       setHistory([]);
+      setRecsLoaded(false);
       toast.success("History cleared");
     } catch (err) {
       console.error(err);
@@ -524,7 +529,7 @@ const Dashboard = ({ setIsLoggedIn }) => {
                     ))}
                   </div>
                 ) : (
-                  recsLoaded &&
+                  (recsLoaded || recommendations.length > 0) &&
                   (!showAllRecommendations ? (
                     <MovieRow
                       title="Tailored Discovery"

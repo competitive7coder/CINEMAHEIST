@@ -112,11 +112,11 @@ MOOD_MAP = {
 #  Improvement constants 
 CURRENT_YEAR        = datetime.datetime.now().year
 RECENCY_WINDOW      = 30      # years over which recency fades to 0
-RECENCY_BOOST       = 0.10    # max 10% boost for brand-new movies
-GENRE_PENALTY       = 0.85    # each repeat genre gets 15% score penalty
-POPULARITY_WEIGHT   = 0.20    # cold-start: popularity contribution
-VOTE_WEIGHT         = 0.10    # cold-start: vote_average contribution
-CONTENT_COLD_WEIGHT = 0.70    # cold-start: content similarity contribution
+RECENCY_BOOST       = 0.03    # subtle 3% boost so classic/old movies aren't buried by new releases
+GENRE_PENALTY       = 0.85    # each repeat non-target genre gets 15% score penalty
+POPULARITY_WEIGHT   = 0.03    # cold-start: minimal popularity contribution
+VOTE_WEIGHT         = 0.02    # cold-start: minimal vote_average contribution
+CONTENT_COLD_WEIGHT = 0.95    # cold-start: 95% weight to content similarity (genre/cast/director/keywords)
 
 
 # CONTENT MODEL
@@ -145,7 +145,7 @@ def _build_feature_string(row: pd.Series) -> str:
 
 
 def _load_content_model() -> bool:
-    global _df, _tfidf_matrix, _id_to_idx, _idx_to_id, _load_error
+    global _df, _tfidf_matrix, _vectorizer, _id_to_idx, _idx_to_id, _load_error
 
     if _load_error:
         return False
@@ -217,6 +217,7 @@ def _temporal_decay_weight(days_ago: float) -> float:
 def _content_scores(
     movie_ids: list,
     timestamps: dict = None,
+    genre_fallback_query: str = None,
 ) -> "np.ndarray | None":
     """
     Compute content similarity scores against user watchlist.
@@ -226,9 +227,19 @@ def _content_scores(
     If timestamps absent    equal mean (standard baseline).
 
     timestamps: {movie_id (int): datetime} when each movie was added.
+    genre_fallback_query: optional text/genres string used if movie IDs are unknown.
     """
     known = [(int(m), _id_to_idx[int(m)]) for m in movie_ids if int(m) in _id_to_idx]
+    missing_count = len(movie_ids) - len(known)
+
+    # Case 1: No IDs found in CSV at all — use genre fallback text query entirely
     if not known:
+        if genre_fallback_query and _vectorizer is not None:
+            try:
+                vec = _vectorizer.transform([genre_fallback_query])
+                return cosine_similarity(vec, _tfidf_matrix)[0]
+            except Exception:
+                pass
         return None
 
     indices = [idx for _, idx in known]
@@ -257,6 +268,18 @@ def _content_scores(
     else:
         # Baseline: equal weighting (standard approach)
         avg = np.asarray(_tfidf_matrix[indices].mean(axis=0))
+
+    # Case 2: Some IDs are missing — blend fallback vector with known-movie average
+    # This reinforces genre signal when only 1-2 out of 3 watchlist IDs are in the CSV
+    if missing_count > 0 and genre_fallback_query and _vectorizer is not None:
+        try:
+            fallback_vec = np.asarray(_vectorizer.transform([genre_fallback_query]).todense())
+            # Weight by proportion of missing vs known movies
+            known_weight = len(known) / (len(known) + missing_count)
+            fallback_weight = missing_count / (len(known) + missing_count)
+            avg = known_weight * avg + fallback_weight * fallback_vec
+        except Exception:
+            pass  # keep existing avg unchanged on error
 
     return cosine_similarity(avg, _tfidf_matrix)[0]
 
@@ -370,12 +393,14 @@ def _recency_boost(release_year: int) -> float:
     return 1.0 - RECENCY_BOOST + (RECENCY_BOOST * recency)
 
 
-def _apply_genre_diversity(results: list, n: int) -> list:
+def _apply_genre_diversity(results: list, n: int, target_genres: set = None) -> list:
     """
     Improvement 2 — Genre diversity penalty.
-    Penalises each repeated genre by GENRE_PENALTY per occurrence.
-    Prevents 20 action movies in a row.
-    Re-sorts after penalisation so top-N is diverse.
+    Penalises repeat non-target genres to avoid 20 identical movies in a row,
+    BUT protects the user's intended target genres from being outscored by unrelated popular movies!
+    
+    When a user explicitly adds a genre (like Horror or Anime), movies belonging to that target
+    genre should NOT be penalized into losing to irrelevant movies (like Coco, Minions, etc.).
     """
     seen_genres: dict = {}
     diversified = []
@@ -385,7 +410,13 @@ def _apply_genre_diversity(results: list, n: int) -> list:
         primary_genre = raw_genres[0].strip() if raw_genres else "Unknown"
 
         count = seen_genres.get(primary_genre, 0)
-        penalised = score * (GENRE_PENALTY ** count)
+        is_target = bool(target_genres and any(tg.lower() in [g.strip().lower() for g in raw_genres] for tg in target_genres))
+
+        # Target genres get NO penalty (1.0) so relevant content stays on top of unrelated popular movies!
+        # Non-target genres get GENRE_PENALTY (0.85) to prevent spamming irrelevant genres.
+        penalty_factor = 1.0 if is_target else GENRE_PENALTY
+
+        penalised = score * (penalty_factor ** count)
         seen_genres[primary_genre] = count + 1
         diversified.append((idx, movie_id, penalised))
 
@@ -400,6 +431,7 @@ def get_recommendations(
     interacted_ids: set = None,
     watchlist_timestamps: dict = None,
     language: str = None,
+    fallback_query: str = None,
 ) -> list:
     """
     Hybrid recommendations with two research contributions.
@@ -434,9 +466,21 @@ def get_recommendations(
     excluded        = watchlist_set | interacted_set
 
     # CONTRIBUTION 1  temporal decay weighting applied here
-    c_scores        = _content_scores(list(watchlist_set), timestamps=watchlist_timestamps)
+    c_scores        = _content_scores(list(watchlist_set), timestamps=watchlist_timestamps, genre_fallback_query=fallback_query)
     col_score_map   = _collab_scores(user_id) if user_id else None
     has_collab      = bool(col_score_map)
+
+    # Dynamic collab weight: when user has an explicit watchlist, content similarity
+    # must remain the primary signal (at least 85%) so old activity history doesn't
+    # override the user's current watchlist genres.
+    if has_collab:
+        svd_coverage    = len(col_score_map)
+        collab_conf     = min(1.0, svd_coverage / 200.0)
+        eff_collab_w    = min(0.05, COLLAB_WEIGHT * collab_conf)
+        eff_content_w   = 1.0 - eff_collab_w
+    else:
+        eff_collab_w  = 0.0
+        eff_content_w = 1.0
 
     results = []
     for idx, movie_id in _idx_to_id.items():
@@ -459,10 +503,10 @@ def get_recommendations(
         release_year = int(_df.at[idx, "release_year"]) if "release_year" in _df.columns else 0
         r_boost = _recency_boost(release_year)
 
-        if has_collab and movie_id in col_score_map:
-            # Full hybrid mode  user has activity history
+        if has_collab and movie_id in col_score_map and c > 0.12:
+            # Full hybrid mode  user has activity history AND movie matches current watchlist
             col   = max(0.0, min(1.0, (col_score_map[movie_id] + 1) / 2))
-            score = (CONTENT_WEIGHT * c + COLLAB_WEIGHT * col) * r_boost
+            score = (eff_content_w * c + eff_collab_w * col) * r_boost
 
         else:
             # Improvement 1  cold-start popularity boost
@@ -483,8 +527,20 @@ def get_recommendations(
     # Sort before diversity pass so penalty applies to highest scorers first
     results.sort(key=lambda x: x[2], reverse=True)
 
+    # Extract target genres from user's watchlist movies (and fallback query)
+    target_genres = set()
+    for mid in watchlist_set:
+        if mid in _id_to_idx:
+            raw = str(_df.at[_id_to_idx[mid], "genres"])
+            for g in raw.split(";"):
+                if g.strip():
+                    target_genres.add(g.strip().lower())
+    if fallback_query:
+        for word in fallback_query.lower().split():
+            target_genres.add(word)
+
     # Improvement 2  genre diversity (operate on top 60 to keep it fast)
-    diverse = _apply_genre_diversity(results[:60], n)
+    diverse = _apply_genre_diversity(results[:60], n, target_genres=target_genres)
 
     return [
         {"id": int(_df.at[i, "id"]), "title": str(_df.at[i, "title"])}

@@ -31,12 +31,50 @@ CinemaHeist is a high-tech, responsive **Free OTT Movie Streaming & Personalized
 
 ---
 
+## ⚡ System Design & Scalability Architecture
+
+Built to handle high-concurrency OTT traffic with zero cascading failures:
+
+1. **MongoDB B-Tree Compound Indexes (`app/models/activity.py`, `user.py`)**
+   * Compound indexes on `(user_id.$id ASC, timestamp DESC)` and `(user_id.$id ASC, action_type ASC)` convert `O(N)` collection scans into `O(log N)` pre-sorted index scans.
+   * Sparse index on `reset_password_token`.
+2. **3-Tier Caching & Parallel TMDB Pool (`app/api/v1/endpoints/movies.py`)**
+   * **Tier 1:** In-memory RAM cache (`0ms`).
+   * **Tier 2:** Upstash Cloud Redis (`0.3s` read timeout cap + non-blocking background writes).
+   * **Tier 3:** Shared `httpx.AsyncClient` connection pool with `asyncio.gather()` parallel fetches.
+3. **External API Resilience (`app/utils/resilience.py`)**
+   * **Token-Bucket Rate Limiter (`35 req/sec`):** Prevents TMDB `429` quota bans.
+   * **3-State Circuit Breaker (`CLOSED → OPEN → HALF_OPEN`):** Fails fast in `0ms` (`503`) after 5 consecutive TMDB failures instead of hanging threads.
+   * **Request Coalescing (`Singleflight`):** Deduplicates concurrent cold-cache requests for the same movie into 1 upstream call.
+4. **Event-Driven Activity Pipeline (`app/services/activity_queue.py`)**
+   * `log_activity()` publishes events to **Apache Kafka** (Aiven Cloud via `SASL_SSL` or local Docker via `docker-compose.yml`) in `<1ms`, with automatic **`asyncio.Queue` fallback**.
+   * Background consumer batches up to **50 events / 2s** into a single bulk `Activity.insert_many()`.
+5. **Horizontal Scaling (`nginx.conf`, `docker-compose.yml`)**
+   * Nginx `least_conn` load balancer with WebSocket/Socket.IO upgrade headers.
+6. **Load Testing (`locustfile.py`)**
+   * Benchmarked at **100 concurrent users**: **100.22 req/s**, **160ms median (440ms p95)** latency, **0.00% error rate**.
+
+---
+
+## 🧠 ML Engine, Performance & UX Enhancements
+
+* **Cold-Start Weight Rebalancing (`app/ml/engine.py`):** Shifted cold-start scoring from 70% → **95% content similarity** (and popularity/vote down to 5% total) to eliminate genre drift.
+* **Target-Genre Diversity Protection (`app/ml/engine.py`):** Exempted user watchlist genres from repeat-genre penalties (`penalty_factor = 1.0`).
+* **Dynamic Collaborative Weight Cap (`app/ml/engine.py`):** Capped SVD collaborative filtering at **15% max** with a content-relevance gate (`c > 0.03`).
+* **Catalog Expansion (`app/ml/movies_enriched.csv`):** Expanded dataset from 8,695 → **14,999 movies** (465,700 TF-IDF features).
+* **Frontend UX (`Dashboard.js`, `MovieCard.js`):** Instant client-side slug navigation on movie card clicks and non-blanking watchlist updates on the Discovery tab.
+
+---
+
 ## 📁 Project Structure
 
 ```
 CINEMAHEIST/
 └── project-third-year/
     ├── README.md                         ← Project documentation
+    ├── docker-compose.yml                ← Apache Kafka (KRaft) & Nginx Load Balancer
+    ├── nginx.conf                        ← Nginx reverse-proxy & least_conn load balancer
+    ├── locustfile.py                     ← Locust load test (100+ req/s, 0% errors)
     ├── load_test_signup.py               ← Locust signup endpoint load test script
     ├── requirements.txt                  ← Python dependencies
     ├── runtime.txt                       ← Python runtime version
@@ -84,7 +122,11 @@ CINEMAHEIST/
     │   │
     │   ├── utils/
     │   │   ├── email.py                  ← Brevo OTP email sender helper
-    │   │   └── cloudinary.py             ← Cloudinary image upload helper
+    │   │   ├── cloudinary.py             ← Cloudinary image upload helper
+    │   │   └── resilience.py             ← TokenBucketRateLimiter, CircuitBreaker, Singleflight
+    │   │
+    │   ├── services/
+    │   │   └── activity_queue.py         ← Apache Kafka + asyncio.Queue batch write consumer
     │   │
     │   └── ml/                           ← Machine Learning Engine
     │       ├── engine.py                 ← Core hybrid recommendation engine (C1 + C2)

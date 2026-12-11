@@ -2,6 +2,7 @@ from typing import Optional, List, Dict
 from datetime import datetime
 from beanie import Document, Indexed
 from pydantic import EmailStr, Field
+from pymongo import ASCENDING, IndexModel
 
 class User(Document):
     username: str
@@ -19,3 +20,10 @@ class User(Document):
 
     class Settings:
         name = "users" # The collection name in MongoDB
+        indexes = [
+            IndexModel(
+                [("reset_password_token", ASCENDING)],
+                name="idx_reset_token",
+                sparse=True,
+            ),
+        ]

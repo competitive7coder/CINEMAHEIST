@@ -13,15 +13,32 @@ Architecture:
 
 import asyncio
 import json
+import os
+import ssl
 from datetime import datetime
 from typing import List
 from beanie import PydanticObjectId
 from bson import DBRef
 from app.models.activity import Activity
 
-KAFKA_BOOTSTRAP_SERVERS = "localhost:9092"
-KAFKA_TOPIC = "activity-events"
+KAFKA_BOOTSTRAP_SERVERS = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
+KAFKA_USERNAME = os.getenv("KAFKA_USERNAME", "")
+KAFKA_PASSWORD = os.getenv("KAFKA_PASSWORD", "")
+KAFKA_TOPIC = os.getenv("KAFKA_TOPIC", "activity-events")
 KAFKA_GROUP_ID = "cinemaheist-activity-workers"
+
+
+def _kafka_security_kwargs() -> dict:
+    """Returns SASL_SSL config when cloud Kafka credentials are set (e.g. Upstash/Confluent)."""
+    if KAFKA_USERNAME and KAFKA_PASSWORD:
+        return {
+            "security_protocol": "SASL_SSL",
+            "sasl_mechanism": "SCRAM-SHA-256",
+            "sasl_plain_username": KAFKA_USERNAME,
+            "sasl_plain_password": KAFKA_PASSWORD,
+            "ssl_context": ssl.create_default_context(),
+        }
+    return {}
 
 
 class ActivityWriteQueue:
@@ -44,6 +61,7 @@ class ActivityWriteQueue:
                 bootstrap_servers=KAFKA_BOOTSTRAP_SERVERS,
                 value_serializer=lambda v: json.dumps(v).encode("utf-8"),
                 request_timeout_ms=1500,
+                **_kafka_security_kwargs(),
             )
             await asyncio.wait_for(producer.start(), timeout=2.0)
             self._producer = producer
@@ -99,6 +117,7 @@ class ActivityWriteQueue:
             group_id=KAFKA_GROUP_ID,
             value_deserializer=lambda m: json.loads(m.decode("utf-8")),
             auto_offset_reset="latest",
+            **_kafka_security_kwargs(),
         )
         try:
             await consumer.start()

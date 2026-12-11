@@ -1,5 +1,7 @@
 from fastapi import APIRouter, Depends, status
+from beanie import PydanticObjectId
 from app.models.activity import Activity
+from app.services.activity_queue import activity_queue
 from app.models.user import User
 from app.security import get_current_user
 from typing import Optional
@@ -42,13 +44,14 @@ async def log_activity(
         pass
 
     new_activity = Activity(
+        id=PydanticObjectId(),
         user_id=current_user,
         action_type=activity_in.action_type,
         movie_id=activity_in.movie_id,
         movie_title=activity_in.movie_title,
         movie_poster_path=activity_in.movie_poster_path,
     )
-    await new_activity.insert()
+    await activity_queue.enqueue(new_activity)
 
     payload = {
         "id": str(new_activity.id),

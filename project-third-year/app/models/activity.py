@@ -2,6 +2,7 @@ from datetime import datetime
 from typing import Optional
 from beanie import Document, Link
 from pydantic import Field
+from pymongo import ASCENDING, DESCENDING, IndexModel
 from app.models.user import User
 
 class Activity(Document):
@@ -14,3 +15,13 @@ class Activity(Document):
 
     class Settings:
         name = "activities"
+        indexes = [
+            IndexModel(
+                [("user_id.$id", ASCENDING), ("timestamp", DESCENDING)],
+                name="idx_user_timestamp",
+            ),
+            IndexModel(
+                [("user_id.$id", ASCENDING), ("action_type", ASCENDING)],
+                name="idx_user_action",
+            ),
+        ]

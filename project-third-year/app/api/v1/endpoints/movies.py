@@ -14,6 +14,11 @@ from app.cache.redis import (
     get_cache, set_cache, delete_cache,
     MOVIE_DETAIL_TTL, TRENDING_TTL, HOMEPAGE_TTL, RECOMMENDATIONS_TTL,
 )
+from app.utils.resilience import TokenBucketRateLimiter, CircuitBreaker, Singleflight
+
+_tmdb_rate_limiter = TokenBucketRateLimiter(rate=35.0, capacity=35.0)
+_tmdb_circuit_breaker = CircuitBreaker(failure_threshold=5, recovery_timeout=30.0)
+_tmdb_singleflight = Singleflight()
 
 
 router = APIRouter()
@@ -49,6 +54,11 @@ def _set_cache(key: str, data, ttl: int = SHORT_TTL):
 
 # TMDB HELPER
 async def fetch_tmdb(endpoint: str, params: Optional[dict] = None, client: Optional[httpx.AsyncClient] = None):
+    if not _tmdb_circuit_breaker.allow_request():
+        raise HTTPException(
+            status_code=503,
+            detail="Movie service is temporarily busy — please try again later.",
+        )
 
     params = params or {}
     params["api_key"] = settings.TMDB_API_KEY
@@ -58,12 +68,15 @@ async def fetch_tmdb(endpoint: str, params: Optional[dict] = None, client: Optio
         client = httpx.AsyncClient(base_url=TMDB_BASE_URL, timeout=httpx.Timeout(20.0))
         _owns_client = True
 
-    try:
-        # LAYER 2: semaphore limits concurrent TMDB calls to 10
+    sf_key = f"{endpoint}:{sorted((k, str(v)) for k, v in params.items() if k != 'api_key')}"
+
+    async def _execute():
+        # LAYER 2: semaphore limits concurrent TMDB calls + token-bucket rate limiter
         async with _tmdb_semaphore:
-            # LAYER 3: auto-retry on 429 Rate Limited  wait and retry once
+            # LAYER 3: auto-retry on 429 Rate Limited — wait and retry once
             for attempt in range(3):
                 try:
+                    await _tmdb_rate_limiter.acquire()
                     res = await client.get(endpoint, params=params)
 
                     if res.status_code == 429:
@@ -74,20 +87,26 @@ async def fetch_tmdb(endpoint: str, params: Optional[dict] = None, client: Optio
                         continue
 
                     res.raise_for_status()
+                    _tmdb_circuit_breaker.record_success()
                     return res.json()
 
                 except httpx.RequestError:
                     if attempt == 2:
+                        _tmdb_circuit_breaker.record_failure()
                         raise
                     await asyncio.sleep(1)
 
-            raise HTTPException(status_code=429, detail="TMDB rate limit exceeded — please try again shortly")
+            _tmdb_circuit_breaker.record_failure()
+            raise HTTPException(status_code=429, detail="Movie service is temporarily busy — please try again later.")
+
+    try:
+        return await _tmdb_singleflight.do(sf_key, _execute)
 
     except httpx.RequestError:
-        raise HTTPException(status_code=503, detail="TMDB unavailable")
+        raise HTTPException(status_code=503, detail="Movie service unavailable")
 
     except httpx.HTTPStatusError as e:
-        raise HTTPException(status_code=e.response.status_code, detail="TMDB error")
+        raise HTTPException(status_code=e.response.status_code, detail="Movie service error")
 
     finally:
         if _owns_client:

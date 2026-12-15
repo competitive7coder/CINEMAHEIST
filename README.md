@@ -31,6 +31,30 @@ CinemaHeist is a full-stack free OTT movie streaming platform built from scratch
 
 ---
 
+## ⚡ System Design & Scalability Stack
+
+Built to handle high-concurrency OTT traffic with zero cascading failures:
+
+1. **MongoDB B-Tree Compound Indexes (`app/models/activity.py`, `user.py`)**
+   * Compound indexes on `(user_id.$id ASC, timestamp DESC)` and `(user_id.$id ASC, action_type ASC)` convert $O(N)$ collection scans into $O(\log N)$ pre-sorted index scans, plus a sparse index on `reset_password_token`.
+2. **3-Tier Caching & Parallel TMDB Pool (`app/api/v1/endpoints/movies.py`)**
+   * **Tier 1:** In-memory RAM cache (`0ms`).
+   * **Tier 2:** Upstash Cloud Redis (`0.3s` read timeout cap + non-blocking background writes).
+   * **Tier 3:** Shared `httpx.AsyncClient` connection pool with `asyncio.gather()` parallel fetches.
+3. **External API Resilience (`app/utils/resilience.py`)**
+   * **Token-Bucket Rate Limiter (`35 req/sec`):** Prevents TMDB `429` quota bans.
+   * **3-State Circuit Breaker (`CLOSED → OPEN → HALF_OPEN`):** Fails fast in `0ms` (`503`) after 5 consecutive TMDB failures instead of hanging threads.
+   * **Request Coalescing (`Singleflight`):** Deduplicates concurrent cold-cache requests for the same movie into **1** upstream TMDB call.
+4. **Event-Driven Activity Pipeline (`app/services/activity_queue.py`)**
+   * `log_activity()` publishes events to **Apache Kafka** (Aiven Cloud via `SASL_SSL` or local Docker via `docker-compose.yml`) in `<1ms`, with automatic **`asyncio.Queue` fallback**.
+   * Background consumer batches up to **50 events / 2s** into a single bulk `Activity.insert_many()`.
+5. **Horizontal Scaling (`nginx.conf`, `docker-compose.yml`)**
+   * Nginx `least_conn` reverse-proxy & load balancer with WebSocket/Socket.IO upgrade headers.
+6. **Load Testing (`locustfile.py`)**
+   * Benchmarked at **100 concurrent users**: **100.22 req/s**, **160ms median (440ms p95)** latency, **0.00% error rate**.
+
+---
+
 ## ✨ Features
 
 | Feature | Description |

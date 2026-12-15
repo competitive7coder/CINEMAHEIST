@@ -55,6 +55,7 @@ class ActivityWriteQueue:
         if self._kafka_checked:
             return
         self._kafka_checked = True
+        producer = None
         try:
             from aiokafka import AIOKafkaProducer
             producer = AIOKafkaProducer(
@@ -68,6 +69,11 @@ class ActivityWriteQueue:
             self._use_kafka = True
             print(f"[ActivityQueue] Connected to Apache Kafka ({KAFKA_BOOTSTRAP_SERVERS})")
         except Exception:
+            if producer is not None:
+                try:
+                    await producer.stop()
+                except Exception:
+                    pass
             self._use_kafka = False
             print("[ActivityQueue] Kafka not reachable — using in-memory asyncio.Queue fallback")
 

@@ -6,5 +6,5 @@
 export function tmdbImg(path, size = "w342") {
   if (!path) return "";
   const cleanPath = path.startsWith("/") ? path : `/${path}`;
-  return `https://wsrv.nl/?url=https://image.tmdb.org/t/p/${size}${cleanPath}&output=webp`;
+  return `https://image.tmdb.org/t/p/${size}${cleanPath}`;
 }

@@ -1,3 +1,4 @@
+import { tmdbImg } from "../../utils/imageUrl";
 import React, { useState, useEffect } from "react";
 import { Modal, Button } from "react-bootstrap";
 import axios from "axios";
@@ -41,9 +42,9 @@ const MovieDetailModal = ({ show, handleClose, movieId, onWatchTrailer }) => {
   };
 
   const posterUrl = movieDetails?.backdrop_path
-    ? `https://image.tmdb.org/t/p/w780${movieDetails.backdrop_path}`
+    ? tmdbImg(movieDetails.backdrop_path, "w780")
     : movieDetails?.poster_path
-      ? `https://image.tmdb.org/t/p/w500${movieDetails.poster_path}`
+      ? tmdbImg(movieDetails.poster_path, "w500")
       : "https://placehold.co/780x440?text=No+Image";
 
   // ====== Inline Styles ======

@@ -36,40 +36,22 @@ CinemaHeist is a full-stack free OTT movie streaming platform built from scratch
 Built to handle high-concurrency OTT traffic with **zero cascading failures** and **100+ req/s** throughput:
 
 ```mermaid
-flowchart TB
-    U["1M–10M Users\n(Web / Mobile)"] --> CDN["CDN Edge\n(React Bundle + Posters)"]
-    U --> LB["Nginx Load Balancer\n(least_conn + WebSocket Upgrade)"]
+flowchart LR
+    U["1M-10M Users"] --> LB["Nginx Load Balancer\n(least_conn + WS)"]
+    U --> CDN["CDN Edge\n(React + Posters)"]
 
-    subgraph API_POOL ["Horizontal API Layer (Stateless FastAPI Workers)"]
-        W1["FastAPI Worker 1"]
-        W2["FastAPI Worker 2"]
-        W3["FastAPI Worker N"]
-    end
+    LB --> W1["FastAPI Worker 1"]
+    LB --> W2["FastAPI Worker 2"]
+    LB --> W3["FastAPI Worker N"]
 
-    LB --> W1
-    LB --> W2
-    LB --> W3
+    W1 & W2 & W3 -->|"GET (Read)"| T1["Tier 1: RAM\n(0ms)"]
+    T1 -->|Miss| T2["Tier 2: Redis\n(0.3s Cap)"]
+    T2 -->|Miss| T3["Singleflight + Rate Limiter (35/s)\n+ 3-State Circuit Breaker"]
+    T3 --> TMDB["TMDB API"]
 
-    subgraph READ_PATH ["3-Tier Read & Caching Path"]
-        T1["Tier 1: In-Memory RAM\n(0ms Hit)"]
-        T2["Tier 2: Upstash Redis\n(0.3s Cap + Async Write)"]
-        T3["Tier 3: Resilience Layer\nSingleflight + Rate Limiter (35/s)\n+ 3-State Circuit Breaker"]
-        TMDB["TMDB External API"]
-        T1 -->|Miss| T2
-        T2 -->|Miss| T3
-        T3 -->|Protected Call| TMDB
-    end
-
-    subgraph WRITE_PATH ["Async Event-Driven Write Path"]
-        K["Apache Kafka\n(Aiven SASL_SSL / Docker)\n+ asyncio.Queue Fallback"]
-        C["Batch Consumer Worker\n(50 events / 2s)"]
-        DB[("MongoDB Atlas\nB-Tree Compound Indexes\n(user_id, timestamp DESC)")]
-        K --> C
-        C -->|"insert_many()"| DB
-    end
-
-    API_POOL -->|"GET /movies, /recs"| READ_PATH
-    API_POOL -->|"POST /activity (<1ms)"| K
+    W1 & W2 & W3 -->|"POST (<1ms)"| K["Apache Kafka\n(Aiven / Docker)\n+ asyncio.Queue"]
+    K -->|"50 events / 2s"| C["Batch Consumer\ninsert_many()"]
+    C --> DB[("MongoDB Atlas\nB-Tree Indexes")]
 ```
 
 | Layer | Implementation | Problem Solved |

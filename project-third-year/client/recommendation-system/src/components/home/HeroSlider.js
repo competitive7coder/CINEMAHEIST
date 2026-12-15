@@ -1,3 +1,4 @@
+import { tmdbImg } from "../../utils/imageUrl";
 import React, { useState, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { Swiper, SwiperSlide } from "swiper/react";

@@ -1,3 +1,4 @@
+import { tmdbImg } from "../../utils/imageUrl";
 import React from "react";
 import LoadingSpinner from "../common/LoadingSpinner";
 import { BsFillTrashFill } from 'react-icons/bs'
@@ -85,7 +86,7 @@ const ActivityFeed = ({ history, loading, onClearHistory }) => {
       : "";
 
     const posterUrl = activity.movie_poster_path
-      ? `https://image.tmdb.org/t/p/w92${activity.movie_poster_path}`
+      ? tmdbImg(activity.movie_poster_path, "w92")
       : "https://via.placeholder.com/50x75";
 
     let actionText = "";

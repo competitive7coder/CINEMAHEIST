@@ -1,3 +1,4 @@
+import { tmdbImg } from "../utils/imageUrl";
 import React, { useState, useEffect } from "react";
 import { useParams } from "react-router-dom";
 import api from "../services/api";
@@ -39,9 +40,9 @@ useEffect(() => {
       ? `Watch ${movie.title} online free on CinemaHeist. ${movie.overview?.slice(0, 120)}...`
       : "Watch movies online free on CinemaHeist.",
     image: movie?.backdrop_path
-      ? `https://image.tmdb.org/t/p/w1280${movie.backdrop_path}`
+      ? tmdbImg(movie.backdrop_path, "w1280")
       : movie?.poster_path
-        ? `https://image.tmdb.org/t/p/w780${movie.poster_path}`
+        ? tmdbImg(movie.poster_path, "w780")
         : null,
     url: movie ? `/movie/${toMovieSlug(movie)}` : null,
 
@@ -54,7 +55,7 @@ useEffect(() => {
           description: movie.overview,
           datePublished: movie.release_date,
           image: movie.poster_path
-            ? `https://image.tmdb.org/t/p/w780${movie.poster_path}`
+            ? tmdbImg(movie.poster_path, "w780")
             : null,
           aggregateRating: movie.vote_average
             ? {
@@ -473,13 +474,13 @@ useEffect(() => {
     );
 
   const backdropUrl = movie.backdrop_path
-    ? `https://image.tmdb.org/t/p/w1280${movie.backdrop_path}`
+    ? tmdbImg(movie.backdrop_path, "w1280")
     : null;
   const posterUrl = movie.poster_path
-    ? `https://image.tmdb.org/t/p/w500${movie.poster_path}`
+    ? tmdbImg(movie.poster_path, "w500")
     : "https://placehold.co/200x300?text=No+Poster";
   const mobileImgUrl = movie.poster_path
-    ? `https://image.tmdb.org/t/p/w780${movie.poster_path}`
+    ? tmdbImg(movie.poster_path, "w780")
     : backdropUrl;
   const year = movie.release_date
     ? new Date(movie.release_date).getFullYear()
@@ -626,7 +627,7 @@ useEffect(() => {
                   <img
                     src={
                       actor.profile_path
-                        ? `https://image.tmdb.org/t/p/w185${actor.profile_path}`
+                        ? tmdbImg(actor.profile_path, "w185")
                         : "https://placehold.co/110x165/13131a/333?text=?"
                     }
                     alt={actor.name}

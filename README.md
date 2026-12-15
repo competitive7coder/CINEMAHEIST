@@ -33,25 +33,98 @@ CinemaHeist is a full-stack free OTT movie streaming platform built from scratch
 
 ## ⚡ System Design & Scalability Stack
 
-Built to handle high-concurrency OTT traffic with zero cascading failures:
+Built to handle high-concurrency OTT traffic with **zero cascading failures** and **100+ req/s** throughput:
 
-1. **MongoDB B-Tree Compound Indexes (`app/models/activity.py`, `user.py`)**
-   * Compound indexes on `(user_id.$id ASC, timestamp DESC)` and `(user_id.$id ASC, action_type ASC)` convert $O(N)$ collection scans into $O(\log N)$ pre-sorted index scans, plus a sparse index on `reset_password_token`.
-2. **3-Tier Caching & Parallel TMDB Pool (`app/api/v1/endpoints/movies.py`)**
-   * **Tier 1:** In-memory RAM cache (`0ms`).
-   * **Tier 2:** Upstash Cloud Redis (`0.3s` read timeout cap + non-blocking background writes).
-   * **Tier 3:** Shared `httpx.AsyncClient` connection pool with `asyncio.gather()` parallel fetches.
-3. **External API Resilience (`app/utils/resilience.py`)**
-   * **Token-Bucket Rate Limiter (`35 req/sec`):** Prevents TMDB `429` quota bans.
-   * **3-State Circuit Breaker (`CLOSED → OPEN → HALF_OPEN`):** Fails fast in `0ms` (`503`) after 5 consecutive TMDB failures instead of hanging threads.
-   * **Request Coalescing (`Singleflight`):** Deduplicates concurrent cold-cache requests for the same movie into **1** upstream TMDB call.
-4. **Event-Driven Activity Pipeline (`app/services/activity_queue.py`)**
-   * `log_activity()` publishes events to **Apache Kafka** (Aiven Cloud via `SASL_SSL` or local Docker via `docker-compose.yml`) in `<1ms`, with automatic **`asyncio.Queue` fallback**.
-   * Background consumer batches up to **50 events / 2s** into a single bulk `Activity.insert_many()`.
-5. **Horizontal Scaling (`nginx.conf`, `docker-compose.yml`)**
-   * Nginx `least_conn` reverse-proxy & load balancer with WebSocket/Socket.IO upgrade headers.
-6. **Load Testing (`locustfile.py`)**
-   * Benchmarked at **100 concurrent users**: **100.22 req/s**, **160ms median (440ms p95)** latency, **0.00% error rate**.
+```mermaid
+flowchart TB
+    U["1M–10M Users\n(Web / Mobile)"] --> CDN["CDN Edge\n(React Bundle + Posters)"]
+    U --> LB["Nginx Load Balancer\n(least_conn + WebSocket Upgrade)"]
+
+    subgraph API_POOL ["Horizontal API Layer (Stateless FastAPI Workers)"]
+        W1["FastAPI Worker 1"]
+        W2["FastAPI Worker 2"]
+        W3["FastAPI Worker N"]
+    end
+
+    LB --> W1
+    LB --> W2
+    LB --> W3
+
+    subgraph READ_PATH ["3-Tier Read & Caching Path"]
+        T1["Tier 1: In-Memory RAM\n(0ms Hit)"]
+        T2["Tier 2: Upstash Redis\n(0.3s Cap + Async Write)"]
+        T3["Tier 3: Resilience Layer\nSingleflight + Rate Limiter (35/s)\n+ 3-State Circuit Breaker"]
+        TMDB["TMDB External API"]
+        T1 -->|Miss| T2
+        T2 -->|Miss| T3
+        T3 -->|Protected Call| TMDB
+    end
+
+    subgraph WRITE_PATH ["Async Event-Driven Write Path"]
+        K["Apache Kafka\n(Aiven SASL_SSL / Docker)\n+ asyncio.Queue Fallback"]
+        C["Batch Consumer Worker\n(50 events / 2s)"]
+        DB[("MongoDB Atlas\nB-Tree Compound Indexes\n(user_id, timestamp DESC)")]
+        K --> C
+        C -->|"insert_many()"| DB
+    end
+
+    API_POOL -->|"GET /movies, /recs"| READ_PATH
+    API_POOL -->|"POST /activity (<1ms)"| K
+```
+
+| Layer | Implementation | Problem Solved |
+|---|---|---|
+| **Load Balancing** | `nginx.conf` (`least_conn` + WS upgrade) | Distributes traffic & Socket.IO connections across workers |
+| **3-Tier Caching** | RAM (`0ms`) → Upstash Redis (`0.3s` cap) → Parallel TMDB | Cut recommendation & detail page load times from `10s+` to `<1.5s` |
+| **API Resilience** | `Singleflight` + `TokenBucketRateLimiter` (`35/s`) + `CircuitBreaker` | Prevents `429` TMDB bans, deduplicates cold-cache storms, fails fast (`503`) in `0ms` |
+| **Event Streaming** | `aiokafka` (`Aiven SASL_SSL` / Docker) + `asyncio.Queue` fallback | Decouples user clicks (`<1ms` response) & bulk-inserts `50` events/`2s` |
+| **Database Indexing** | Beanie B-Tree compound indexes `(user_id, timestamp DESC)` | Converts $O(N)$ collection scans into $O(\log N)$ pre-sorted index scans |
+| **Load Testing** | `locustfile.py` (**100 concurrent users**) | Verified **100.22 req/s**, **160ms median** (**440ms p95**), **0.00% error rate** |
+
+---
+
+## 🗄️ Database Design (MongoDB + Beanie ODM)
+
+```mermaid
+erDiagram
+    users ||--o{ activities : "user_id (1-to-many)"
+    users ||--o{ feedback : "user_id (optional)"
+
+    users {
+        ObjectId id PK "Unique identifier"
+        string username "Display name"
+        string email UK "Unique indexed login email"
+        string password "Async bcrypt hash"
+        int[] watchlist "TMDB movie IDs"
+        dict watchlist_timestamps "movie_id -> added_at (C1 decay)"
+        bool is_admin "Admin role flag"
+        string reset_password_token "Sparse indexed OTP/token"
+    }
+
+    activities {
+        ObjectId id PK "Unique event ID"
+        ObjectId user_id FK "Indexed (user_id, timestamp DESC)"
+        string action_type "watchlist | trailer | search | remove"
+        int movie_id "TMDB movie ID"
+        string movie_title "Movie title"
+        datetime timestamp "Event UTC time"
+    }
+
+    feedback {
+        ObjectId id PK "Feedback ID"
+        ObjectId user_id FK "Linked user"
+        string message "User feedback text"
+        datetime created_at "Submission time"
+    }
+
+    notifications {
+        ObjectId id PK "Notification ID"
+        string title "Alert title"
+        string message "Broadcast message"
+        string target_url "Optional redirect link"
+        datetime created_at "Created UTC time"
+    }
+```
 
 ---
 
@@ -113,6 +186,9 @@ Built to handle high-concurrency OTT traffic with zero cascading failures:
 CINEMAHEIST/
 └── project-third-year/
     ├── README.md                         ← Project documentation
+    ├── docker-compose.yml                ← Apache Kafka (KRaft) & Nginx Load Balancer
+    ├── nginx.conf                        ← Nginx reverse-proxy & least_conn load balancer
+    ├── locustfile.py                     ← Locust load test (100+ req/s, 0% errors)
     ├── load_test_signup.py               ← Locust signup endpoint load test script
     ├── requirements.txt                  ← Python dependencies
     ├── runtime.txt                       ← Python runtime version
@@ -160,7 +236,11 @@ CINEMAHEIST/
     │   │
     │   ├── utils/
     │   │   ├── email.py                  ← Brevo OTP email sender helper
-    │   │   └── cloudinary.py             ← Cloudinary image upload helper
+    │   │   ├── cloudinary.py             ← Cloudinary image upload helper
+    │   │   └── resilience.py             ← TokenBucketRateLimiter, CircuitBreaker, Singleflight
+    │   │
+    │   ├── services/
+    │   │   └── activity_queue.py         ← Apache Kafka + asyncio.Queue batch write consumer
     │   │
     │   └── ml/                           ← Machine Learning Engine
     │       ├── engine.py                 ← Core hybrid recommendation engine (C1 + C2)

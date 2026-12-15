@@ -8,6 +8,7 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.104-009688?style=for-the-badge&logo=fastapi&logoColor=white)
 ![MongoDB](https://img.shields.io/badge/MongoDB-Atlas-47A248?style=for-the-badge&logo=mongodb&logoColor=white)
 ![IEEE](https://img.shields.io/badge/IEEE%20Access-Submitted-FF6B00?style=for-the-badge)
+[![CinemaHeist CI](https://github.com/competitive7coder/CINEMAHEIST/actions/workflows/ci.yml/badge.svg)](https://github.com/competitive7coder/CINEMAHEIST/actions/workflows/ci.yml)
 
 **A complete Netflix-style free OTT movie streaming platform with personalized AI recommendations, novel temporal decay, and multi-signal implicit feedback algorithms.**
 
@@ -166,11 +167,13 @@ erDiagram
 
 ```
 CINEMAHEIST/
+├── .github/workflows/ci.yml              ← GitHub Actions CI (auto-runs pytest)
 └── project-third-year/
     ├── README.md                         ← Project documentation
     ├── docker-compose.yml                ← Apache Kafka (KRaft) & Nginx Load Balancer
     ├── nginx.conf                        ← Nginx reverse-proxy & least_conn load balancer
     ├── locustfile.py                     ← Locust load test (100+ req/s, 0% errors)
+    ├── tests/test_resilience.py          ← Pytest unit tests (CircuitBreaker, Singleflight, RateLimiter)
     ├── load_test_signup.py               ← Locust signup endpoint load test script
     ├── requirements.txt                  ← Python dependencies
     ├── runtime.txt                       ← Python runtime version

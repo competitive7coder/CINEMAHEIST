@@ -1,6 +1,7 @@
 import React from "react";
 import { useNavigate } from "react-router-dom";
 import { toMovieSlug } from "../../utils/movieSlug";
+import { tmdbImg } from "../../utils/imageUrl";
 
 if (typeof document !== "undefined" && !document.getElementById("mc-styles")) {
   const tag = document.createElement("style");
@@ -191,10 +192,10 @@ const MovieCard = ({
   return (
     <div className="mc" onClick={() => navigate(`/movie/${toMovieSlug(movie)}`)}>
       <img
-        src={`https://image.tmdb.org/t/p/w185${movie.poster_path}`}
+        src={tmdbImg(movie.poster_path, "w185")}
         srcSet={`
-          https://image.tmdb.org/t/p/w185${movie.poster_path} 185w,
-          https://image.tmdb.org/t/p/w342${movie.poster_path} 342w
+          ${tmdbImg(movie.poster_path, "w185")} 185w,
+          ${tmdbImg(movie.poster_path, "w342")} 342w
         `}
         sizes="(max-width: 400px) 110px, (max-width: 768px) 120px, 154px"
         alt={movie.title}
